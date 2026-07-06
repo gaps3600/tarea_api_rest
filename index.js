@@ -1,24 +1,24 @@
-// 1. Importar el framework Express
 const express = require('express');
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
+
 const app = express();
 const PORT = 3000;
+const JWT_SECRET = 'clave_secreta_super_segura'; 
 
-// Middleware obligatorio para procesar datos en formato JSON (peticiones POST y PUT)
 app.use(express.json());
 
-// 2. Array de estudiantes adaptado EXACTAMENTE al modelo de la rúbrica (en memoria)
-let students = [
+// 1. Base de datos en memoria (Tus estudiantes originales + usuarios del sistema)
+let usuarios = []; 
+let estudiantes = [
     {
         id: 1,
         firstName: "Juan",
         lastName: "Pérez",
         age: 20,
         email: "juan.perez@email.com",
-        phone: "+503 7000 0000",
-        address: {
-            country: "El Salvador",
-            city: "San Salvador"
-        },
+        phone: "+53 7000 0000",
+        address: { country: "El Salvador", city: "San Salvador" },
         isActive: true,
         courses: ["Matemáticas", "Programación", "Base de Datos"]
     },
@@ -28,114 +28,111 @@ let students = [
         lastName: "Palacios",
         age: 25,
         email: "gustavo.p@email.com",
-        phone: "+503 7111 2222",
-        address: {
-            country: "El Salvador",
-            city: "Santa Tecla"
-        },
+        phone: "+53 7111 2222",
+        address: { country: "El Salvador", city: "Santa Tecla" },
         isActive: true,
         courses: ["Backend Node.js", "Express.js"]
     }
 ];
 
-// ============================================================================
-// ENDPOINTS DEL API REST (CRUD)
-// ============================================================================
+// 2. Middlewares de protección (Verificación de Token y de Roles)
+const verificarToken = (req, res, next) => {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader && authHeader.split(' ')[1];
 
-// [GET] 01. Obtener TODOS los estudiantes
-app.get('/api/estudiantes', (req, res) => {
-    res.status(200).json(students);
-});
-
-// [GET] 02. Obtener un estudiante específico por su ID
-app.get('/api/estudiantes/:id', (req, res) => {
-    const idBuscar = parseInt(req.params.id);
-    const student = students.find(s => s.id === idBuscar);
-
-    if (!student) {
-        return res.status(404).json({ mensaje: 'Estudiante no encontrado' });
-    }
-    res.status(200).json(student);
-});
-
-// [POST] 03. Agregar un nuevo estudiante
-app.post('/api/estudiantes', (req, res) => {
-    const { firstName, lastName, age, email, phone, address, isActive, courses } = req.body;
-
-    // Validación de campos requeridos
-    if (!firstName || !lastName || !age || !email || !address || !courses) {
-        return res.status(400).json({ 
-            mensaje: 'Faltan campos obligatorios. Revisar firstName, lastName, age, email, address y courses.' 
-        });
+    if (!token) {
+        return res.status(401).json({ mensaje: 'Acceso denegado. Token no proporcionado.' });
     }
 
-    // Generar un ID incremental basado en el último elemento
-    const nuevoId = students.length > 0 ? students[students.length - 1].id + 1 : 1;
+    try {
+        const verificado = jwt.verify(token, JWT_SECRET);
+        req.usuario = verificado;
+        next();
+    } catch (error) {
+        res.status(403).json({ mensaje: 'Token inválido o expirado.' });
+    }
+};
 
-    const nuevoEstudiante = {
-        id: nuevoId,
-        firstName,
-        lastName,
-        age: parseInt(age),
+const esAdmin = (req, res, next) => {
+    if (req.usuario && req.usuario.rol === 'Admin') {
+        next();
+    } else {
+        return res.status(403).json({ mensaje: 'Acceso denegado. Se requieren permisos de Administrador.' });
+    }
+};
+
+// 3. Endpoints de Autenticación (JWT y Bcrypt)
+
+// Registro (Público) - Encripta la contraseña usando Bcrypt
+app.post('/api/auth/register', async (req, res) => {
+    const { nombre, email, password, rol } = req.body;
+    if (!email || !password) return res.status(400).json({ mensaje: 'Email y contraseña requeridos.' });
+
+    const salt = await bcrypt.genSalt(10);
+    const passwordEncriptada = await bcrypt.hash(password, salt);
+
+    const nuevoUsuario = {
+        id: usuarios.length + 1,
+        nombre,
         email,
-        phone: phone || "",
-        address: {
-            country: address.country || "El Salvador",
-            city: address.city || ""
-        },
-        isActive: isActive !== undefined ? isActive : true,
-        courses: Array.isArray(courses) ? courses : [courses]
+        password: passwordEncriptada,
+        rol: rol || 'Cliente' 
     };
 
-    students.push(nuevoEstudiante);
-    res.status(201).json({ mensaje: 'Estudiante registrado con éxito', estudiante: nuevoEstudiante });
+    usuarios.push(nuevoUsuario);
+    res.status(201).json({ mensaje: 'Usuario registrado con éxito.', usuario: { id: nuevoUsuario.id, email, rol: nuevoUsuario.rol } });
 });
 
-// [PUT] 04. Actualizar un estudiante existente por su ID
-app.put('/api/estudiantes/:id', (req, res) => {
-    const idActualizar = parseInt(req.params.id);
-    const student = students.find(s => s.id === idActualizar);
+// Login (Público) - Genera el token JWT si las credenciales son correctas
+app.post('/api/auth/login', async (req, res) => {
+    const { email, password } = req.body;
+    const usuario = usuarios.find(u => u.email === email);
+    if (!usuario) return res.status(400).json({ mensaje: 'Credenciales incorrectas.' });
 
-    if (!student) {
-        return res.status(404).json({ mensaje: 'Estudiante no encontrado para actualizar' });
-    }
+    const passwordValido = await bcrypt.compare(password, usuario.password);
+    if (!passwordValido) return res.status(400).json({ mensaje: 'Credenciales incorrectas.' });
 
-    const { firstName, lastName, age, email, phone, address, isActive, courses } = req.body;
-
-    // Actualizar propiedades si vienen en la petición
-    if (firstName) student.firstName = firstName;
-    if (lastName) student.lastName = lastName;
-    if (age) student.age = parseInt(age);
-    if (email) student.email = email;
-    if (phone) student.phone = phone;
-    if (isActive !== undefined) student.isActive = isActive;
-    if (courses) student.courses = Array.isArray(courses) ? courses : [courses];
-
-    // Actualizar el objeto anidado (address)
-    if (address) {
-        student.address = {
-            country: address.country || student.address.country,
-            city: address.city || student.address.city
-        };
-    }
-
-    res.status(200).json({ mensaje: 'Estudiante actualizado con éxito', estudiante: student });
+    const token = jwt.sign({ id: usuario.id, rol: usuario.rol }, JWT_SECRET, { expiresIn: '2h' });
+    res.status(200).json({ mensaje: 'Login exitoso', token });
 });
 
-// [DELETE] 05. Eliminar un estudiante por su ID
-app.delete('/api/estudiantes/:id', (req, res) => {
-    const idEliminar = parseInt(req.params.id);
-    const index = students.findIndex(s => s.id === idEliminar);
+// 4. Tus Endpoints del CRUD de Estudiantes protegidos
 
-    if (index === -1) {
-        return res.status(404).json({ mensaje: 'Estudiante no encontrado para eliminar' });
-    }
-
-    const eliminado = students.splice(index, 1);
-    res.status(200).json({ mensaje: 'Estudiante eliminado con éxito', estudiante: eliminado[0] });
+// GET - Obtener todos los estudiantes (Cualquier usuario logueado)
+app.get('/api/estudiantes', verificarToken, (req, res) => {
+    res.json(estudiantes);
 });
 
-// 3. Encender el servidor
+// GET - Obtener un estudiante por ID (Cualquier usuario logueado)
+app.get('/api/estudiantes/:id', verificarToken, (req, res) => {
+    const estudiante = estudiantes.find(e => e.id === parseInt(req.params.id));
+    if (!estudiante) return res.status(404).json({ mensaje: 'Estudiante no encontrado.' });
+    res.json(estudiante);
+});
+
+// POST - Crear estudiante (Solo Administradores)
+app.post('/api/estudiantes', verificarToken, esAdmin, (req, res) => {
+    const nuevo = { id: estudiantes.length + 1, ...req.body };
+    estudiantes.push(nuevo);
+    res.status(201).json(nuevo);
+});
+
+// PUT - Modificar estudiante (Solo Administradores)
+app.put('/api/estudiantes/:id', verificarToken, esAdmin, (req, res) => {
+    const index = estudiantes.findIndex(e => e.id === parseInt(req.params.id));
+    if (index === -1) return res.status(404).json({ mensaje: 'Estudiante no encontrado.' });
+    estudiantes[index] = { ...estudiantes[index], ...req.body };
+    res.json(estudiantes[index]);
+});
+
+// DELETE - Eliminar estudiante (Solo Administradores)
+app.delete('/api/estudiantes/:id', verificarToken, esAdmin, (req, res) => {
+    const index = estudiantes.findIndex(e => e.id === parseInt(req.params.id));
+    if (index === -1) return res.status(404).json({ mensaje: 'Estudiante no encontrado.' });
+    estudiantes.splice(index, 1);
+    res.json({ mensaje: 'Estudiante eliminado con éxito.' });
+});
+
 app.listen(PORT, () => {
     console.log(`Servidor Express corriendo exitosamente en http://localhost:${PORT}`);
 });
