@@ -1,27 +1,34 @@
-# Primer API REST con Express.js 🚀
+# API REST de Gestión Académica con Seguridad Avanzada 🚀
 
-Este proyecto consiste en el desarrollo de un servidor backend inicial construido sobre el entorno de Node.js utilizando el framework Express.js. Su propósito es gestionar la administración académica de estudiantes mediante operaciones CRUD manipulando estructuras de datos en memoria (arrays de objetos JavaScript).
+Este proyecto consiste en el desarrollo de un servidor backend profesional construido sobre Node.js utilizando Express.js. Su propósito es gestionar la administración de estudiantes mediante operaciones CRUD avanzadas, integrando capas estrictas de autenticación, encriptación criptográfica y autorización basada en roles.
 
 ## 🛠️ Tecnologías e Infraestructura
+
 - **Entorno de Ejecución:** Node.js (Versión LTS)
-- **Administrador de Dependencias:** npm
 - **Framework de Servidor:** Express.js
+- **Seguridad y Criptografía:** bcryptjs (Hasheo seguro de contraseñas)
+- **Manejo de Sesiones:** jsonwebtoken (Autenticación basada en tokens JWT)
 - **Formato de Intercambio:** JSON (JavaScript Object Notation)
 
-## 📋 Tabla de Endpoints Disponibles
+## 🗄️ Estructura de Base de Datos
+- El archivo `database/schema.sql` contiene la estructura inicial de tablas (`usuarios`, `mesas`, `reservaciones`) diseñada como base relacional para la persistencia del sistema.
 
-El API procesa peticiones HTTP orientadas a las siguientes rutas semánticas:
+## 🔑 Endpoints del Sistema
 
-| Método HTTP | Endpoint | Descripción | Código de Estado Esperado |
-| :--- | :--- | :--- | :--- |
-| **GET** | `/api/estudiantes` | Retorna el listado completo de todos los alumnos registrados. | `200 OK` |
-| **GET** | `/api/estudiantes/:id` | Busca y retorna un alumno específico filtrado por su ID único. | `200 OK` / `404 Not Found` |
-| **POST** | `/api/estudiantes` | Inserta un nuevo registro de alumno validando la estructura del esquema. | `201 Created` / `400 Bad Request` |
-| **PUT** | `/api/estudiantes/:id` | Modifica de forma parcial o total los datos de un alumno por su ID. | `200 OK` / `404 Not Found` |
-| **DELETE** | `/api/estudiantes/:id` | Remueve permanentemente de la memoria al estudiante según su ID. | `200 OK` / `404 Not Found` |
+### 🔐 Autenticación y Cuentas (`/api/auth`)
+- `POST /api/auth/register` - Registro público de nuevos usuarios (Clientes/Administradores) con contraseñas encriptadas.
+- `POST /api/auth/login` - Inicio de sesión público. Valida credenciales con bcrypt y retorna un JWT firmado.
+
+### 🎓 Gestión de Alumnos (`/api/estudiantes`)
+- `GET /api/estudiantes` - Listar todos los registros académicos (Requiere Token válido).
+- `GET /api/estudiantes/:id` - Buscar la ficha de un estudiante por su ID único (Requiere Token válido).
+- `POST /api/estudiantes` - Registrar un nuevo alumno en la memoria del sistema (Acceso exclusivo: **Admin**).
+- `PUT /api/estudiantes/:id` - Actualizar información de un alumno por ID (Acceso exclusivo: **Admin**).
+- `DELETE /api/estudiantes/:id` - Remover un registro de estudiante (Acceso exclusivo: **Admin**).
 
 ## ⚙️ Instrucciones de Inicialización Local
+
 1. Clonar este repositorio público en su máquina local.
-2. Instalar el árbol de dependencias necesarias ejecutando en consola:
+2. Instalar las dependencias necesarias ejecutando en consola:
    ```bash
    npm install
