@@ -69,6 +69,10 @@ const swaggerOptions = {
                 }
             }
         },
+        servers: [
+            { url: `http://localhost:${PORT}`, description: 'Servidor Local' },
+            { url: 'https://tarea-api-rest.onrender.com', description: 'Servidor en Producción (Render)' }
+        ],
         paths: {
             "/api/auth/register": {
                 "post": {
@@ -102,6 +106,8 @@ const swaggerOptions = {
     },
     apis: [], 
 };
+
+
 const swaggerDocs = swaggerJsdoc(swaggerOptions);
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocs));
 
