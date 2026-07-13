@@ -1,48 +1,34 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
+const swaggerUi = require('swagger-ui-express');
+const swaggerJsdoc = require('swagger-jsdoc');
 
 const app = express();
-const PORT = 3000;
-const JWT_SECRET = 'clave_secreta_super_segura'; 
+const PORT = process.env.PORT || 3000;
+const JWT_SECRET = 'clave_secreta_super_segura_para_el_restaurante';
 
 app.use(express.json());
 
-// 1. Base de datos en memoria (Tus estudiantes originales + usuarios del sistema)
-let usuarios = []; 
-let estudiantes = [
-    {
-        id: 1,
-        firstName: "Juan",
-        lastName: "Pérez",
-        age: 20,
-        email: "juan.perez@email.com",
-        phone: "+53 7000 0000",
-        address: { country: "El Salvador", city: "San Salvador" },
-        isActive: true,
-        courses: ["Matemáticas", "Programación", "Base de Datos"]
-    },
-    {
-        id: 2,
-        firstName: "Gustavo",
-        lastName: "Palacios",
-        age: 25,
-        email: "gustavo.p@email.com",
-        phone: "+53 7111 2222",
-        address: { country: "El Salvador", city: "Santa Tecla" },
-        isActive: true,
-        courses: ["Backend Node.js", "Express.js"]
-    }
+// ==========================================
+// 🗄️ DATA EN MEMORIA
+// ==========================================
+let usuarios = [];
+let mesas = [
+    { id: 1, numero: 1, capacidad: 2, disponible: true, deleted_at: null },
+    { id: 2, numero: 2, capacidad: 4, disponible: true, deleted_at: null },
+    { id: 3, numero: 3, capacidad: 6, disponible: true, deleted_at: null }
 ];
+let reservaciones = [];
 
-// 2. Middlewares de protección (Verificación de Token y de Roles)
+// ==========================================
+// 🛡️ MIDDLEWARES DE SEGURIDAD
+// ==========================================
 const verificarToken = (req, res, next) => {
     const authHeader = req.headers['authorization'];
     const token = authHeader && authHeader.split(' ')[1];
 
-    if (!token) {
-        return res.status(401).json({ mensaje: 'Acceso denegado. Token no proporcionado.' });
-    }
+    if (!token) return res.status(401).json({ mensaje: 'Acceso denegado. Token no proporcionado.' });
 
     try {
         const verificado = jwt.verify(token, JWT_SECRET);
@@ -53,20 +39,78 @@ const verificarToken = (req, res, next) => {
     }
 };
 
-const esAdmin = (req, res, next) => {
-    if (req.usuario && req.usuario.rol === 'Admin') {
-        next();
-    } else {
-        return res.status(403).json({ mensaje: 'Acceso denegado. Se requieren permisos de Administrador.' });
-    }
+const requireRole = (roleRequired) => {
+    return (req, res, next) => {
+        if (req.usuario && req.usuario.rol === roleRequired) {
+            next();
+        } else {
+            return res.status(403).json({ mensaje: `Acceso denegado. Se requieren permisos de ${roleRequired}.` });
+        }
+    };
 };
 
-// 3. Endpoints de Autenticación (JWT y Bcrypt)
+// ==========================================
+// 📝 CONFIGURACIÓN DE SWAGGER DOCUMENTACIÓN
+// ==========================================
+const swaggerOptions = {
+    definition: {
+        openapi: '3.0.0',
+        info: {
+            title: 'API REST para Gestión de Reservaciones - Restaurante',
+            version: '1.0.0',
+            description: 'API documentada con endpoints seguros, cifrado bcrypt y manejo de roles.',
+        },
+        components: {
+            securitySchemes: {
+                bearerAuth: {
+                    type: 'http',
+                    scheme: 'bearer',
+                    bearerFormat: 'JWT',
+                }
+            }
+        },
+        paths: {
+            "/api/auth/register": {
+                "post": {
+                    "summary": "Registro de nuevo usuario",
+                    "tags": ["Autenticación"],
+                    "responses": { "201": { "description": "Registrado" } }
+                }
+            },
+            "/api/auth/login": {
+                "post": {
+                    "summary": "Inicio de sesión",
+                    "tags": ["Autenticación"],
+                    "responses": { "200": { "description": "Token generado" } }
+                }
+            },
+            "/api/mesas": {
+                "get": {
+                    "summary": "Listar mesas",
+                    "tags": ["Mesas"],
+                    "responses": { "200": { "description": "Catálogo" } }
+                }
+            },
+            "/api/reservaciones": {
+                "post": {
+                    "summary": "Crear reservación",
+                    "tags": ["Reservaciones"],
+                    "responses": { "201": { "description": "Confirmada" } }
+                }
+            }
+        }
+    },
+    apis: [], 
+};
+const swaggerDocs = swaggerJsdoc(swaggerOptions);
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocs));
 
-// Registro (Público) - Encripta la contraseña usando Bcrypt
+// ==========================================
+// 🔐 ENDPOINTS: AUTENTICACIÓN
+// ==========================================
 app.post('/api/auth/register', async (req, res) => {
     const { nombre, email, password, rol } = req.body;
-    if (!email || !password) return res.status(400).json({ mensaje: 'Email y contraseña requeridos.' });
+    if (!email || !password || !nombre) return res.status(400).json({ mensaje: 'Todos los campos son obligatorios.' });
 
     const salt = await bcrypt.genSalt(10);
     const passwordEncriptada = await bcrypt.hash(password, salt);
@@ -76,14 +120,12 @@ app.post('/api/auth/register', async (req, res) => {
         nombre,
         email,
         password: passwordEncriptada,
-        rol: rol || 'Cliente' 
+        rol: rol || 'Cliente'
     };
-
     usuarios.push(nuevoUsuario);
     res.status(201).json({ mensaje: 'Usuario registrado con éxito.', usuario: { id: nuevoUsuario.id, email, rol: nuevoUsuario.rol } });
 });
 
-// Login (Público) - Genera el token JWT si las credenciales son correctas
 app.post('/api/auth/login', async (req, res) => {
     const { email, password } = req.body;
     const usuario = usuarios.find(u => u.email === email);
@@ -96,43 +138,92 @@ app.post('/api/auth/login', async (req, res) => {
     res.status(200).json({ mensaje: 'Login exitoso', token });
 });
 
-// 4. Tus Endpoints del CRUD de Estudiantes protegidos
-
-// GET - Obtener todos los estudiantes (Cualquier usuario logueado)
-app.get('/api/estudiantes', verificarToken, (req, res) => {
-    res.json(estudiantes);
+app.get('/api/auth/perfil', verificarToken, (req, res) => {
+    const usuarioInfo = usuarios.find(u => u.id === req.usuario.id);
+    res.json({ id: usuarioInfo.id, nombre: usuarioInfo.nombre, email: usuarioInfo.email, rol: usuarioInfo.rol });
 });
 
-// GET - Obtener un estudiante por ID (Cualquier usuario logueado)
-app.get('/api/estudiantes/:id', verificarToken, (req, res) => {
-    const estudiante = estudiantes.find(e => e.id === parseInt(req.params.id));
-    if (!estudiante) return res.status(404).json({ mensaje: 'Estudiante no encontrado.' });
-    res.json(estudiante);
+// ==========================================
+// 🍽️ ENDPOINTS: MESAS
+// ==========================================
+app.get('/api/mesas', (req, res) => {
+    const activas = mesas.filter(m => m.deleted_at === null);
+    res.json(activas);
 });
 
-// POST - Crear estudiante (Solo Administradores)
-app.post('/api/estudiantes', verificarToken, esAdmin, (req, res) => {
-    const nuevo = { id: estudiantes.length + 1, ...req.body };
-    estudiantes.push(nuevo);
-    res.status(201).json(nuevo);
+app.get('/api/mesas/:id', (req, res) => {
+    const mesa = mesas.find(m => m.id === parseInt(req.params.id) && m.deleted_at === null);
+    if (!mesa) return res.status(404).json({ mensaje: 'Mesa no encontrada.' });
+    res.json(mesa);
 });
 
-// PUT - Modificar estudiante (Solo Administradores)
-app.put('/api/estudiantes/:id', verificarToken, esAdmin, (req, res) => {
-    const index = estudiantes.findIndex(e => e.id === parseInt(req.params.id));
-    if (index === -1) return res.status(404).json({ mensaje: 'Estudiante no encontrado.' });
-    estudiantes[index] = { ...estudiantes[index], ...req.body };
-    res.json(estudiantes[index]);
+app.post('/api/mesas', verificarToken, requireRole('Admin'), (req, res) => {
+    const { numero, capacidad } = req.body;
+    const nuevaMesa = { id: mesas.length + 1, numero, capacidad, disponible: true, deleted_at: null };
+    mesas.push(nuevaMesa);
+    res.status(201).json(nuevaMesa);
 });
 
-// DELETE - Eliminar estudiante (Solo Administradores)
-app.delete('/api/estudiantes/:id', verificarToken, esAdmin, (req, res) => {
-    const index = estudiantes.findIndex(e => e.id === parseInt(req.params.id));
-    if (index === -1) return res.status(404).json({ mensaje: 'Estudiante no encontrado.' });
-    estudiantes.splice(index, 1);
-    res.json({ mensaje: 'Estudiante eliminado con éxito.' });
+app.put('/api/mesas/:id', verificarToken, requireRole('Admin'), (req, res) => {
+    const mesa = mesas.find(m => m.id === parseInt(req.params.id) && m.deleted_at === null);
+    if (!mesa) return res.status(404).json({ mensaje: 'Mesa no encontrada.' });
+    Object.assign(mesa, req.body);
+    res.json(mesa);
+});
+
+app.delete('/api/mesas/:id', verificarToken, requireRole('Admin'), (req, res) => {
+    const mesa = mesas.find(m => m.id === parseInt(req.params.id));
+    if (!mesa) return res.status(404).json({ mensaje: 'Mesa no encontrada.' });
+    mesa.deleted_at = new Date(); 
+    res.json({ mensaje: 'Mesa desactivada con éxito (Soft Delete).' });
+});
+
+// ==========================================
+// 📅 ENDPOINTS: RESERVACIONES
+// ==========================================
+app.post('/api/reservaciones', verificarToken, requireRole('Cliente'), (req, res) => {
+    const { mesa_id, fecha, hora, comensales } = req.body;
+
+    const ocupada = reservaciones.some(r => r.mesa_id === mesa_id && r.fecha === fecha && r.hora === hora && r.estado !== 'Cancelada');
+    if (ocupada) return res.status(400).json({ mensaje: 'La mesa ya se encuentra reservada en esa fecha y bloque de hora.' });
+
+    const nuevaReserva = {
+        id: reservaciones.length + 1,
+        usuario_id: req.usuario.id,
+        mesa_id,
+        fecha,
+        hora,
+        comensales,
+        estado: 'Confirmada'
+    };
+    reservaciones.push(nuevaReserva);
+    res.status(201).json(nuevaReserva);
+});
+
+app.get('/api/reservaciones/mis', verificarToken, requireRole('Cliente'), (req, res) => {
+    const misReservas = reservaciones.filter(r => r.usuario_id === req.usuario.id);
+    res.json(misReservas);
+});
+
+app.get('/api/reservaciones', verificarToken, requireRole('Admin'), (req, res) => {
+    res.json(reservaciones);
+});
+
+app.put('/api/reservaciones/:id/estado', verificarToken, requireRole('Admin'), (req, res) => {
+    const reserva = reservaciones.find(r => r.id === parseInt(req.params.id));
+    if (!reserva) return res.status(404).json({ mensaje: 'Reservación no encontrada.' });
+    reserva.estado = req.body.estado;
+    res.json(reserva);
+});
+
+app.delete('/api/reservaciones/:id', verificarToken, requireRole('Cliente'), (req, res) => {
+    const reserva = reservaciones.find(r => r.id === parseInt(req.params.id) && r.usuario_id === req.usuario.id);
+    if (!reserva) return res.status(404).json({ mensaje: 'Reservación no encontrada o no pertenece a su usuario.' });
+    reserva.estado = 'Cancelada';
+    res.json({ mensaje: 'Reservación cancelada con éxito.', reserva });
 });
 
 app.listen(PORT, () => {
-    console.log(`Servidor Express corriendo exitosamente en http://localhost:${PORT}`);
+    console.log(`Servidor de Reservaciones corriendo en http://localhost:${PORT}`);
+    console.log(`Documentación interactiva disponible en http://localhost:${PORT}/api-docs`);
 });
